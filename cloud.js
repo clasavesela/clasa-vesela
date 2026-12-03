@@ -1,6 +1,7 @@
 // Partea online pentru copii: găsește clasa, lista de elevi, salvează fișele.
 import { fb, isConfigured } from './firebase.js';
 import { currentGrade } from './comper.js';
+import { cleanHolidays } from './vacanta.js';
 
 export { isConfigured };
 
@@ -25,7 +26,7 @@ export async function getClass(code) {
   const snap = await getDoc(doc(f.db, 'classes', code));
   if (!snap.exists()) return null;
   const d = snap.data();
-  return { code, name: d.name, grade: currentGrade(d.grade, d.gradeYear) };
+  return { code, name: d.name, grade: currentGrade(d.grade, d.gradeYear), holidays: cleanHolidays(d.holidays) };
 }
 
 export async function listStudents(code) {

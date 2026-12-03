@@ -1,6 +1,7 @@
 import { isConfigured, normCode, getClass, listStudents, getStudent, submitSheet } from './cloud.js';
 import { makeComperTest, gradeLabel, isGrade, TIER_POINTS, TIER_NAMES } from './comper.js';
 import { ask } from './ui.js';
+import { HOLIDAYS, HOLIDAY_KEYS, HOLIDAY_POINTS, isHolidayKey, cleanHolidays, normAnswer } from './vacanta.js';
 
 // ================== Setări ==================
 const STORAGE_KEY = 'matematica-vesela-v1';
@@ -162,6 +163,7 @@ function generateSheet(cfg) {
 }
 
 function configLabel(cfg) {
+  if (cfg.type === 'holiday') return HOLIDAYS[cfg.key].name + ' · ' + HOLIDAYS[cfg.key].sheets[cfg.sheet].title;
   if (cfg.type === 'comper') return 'Comper · ' + gradeLabel(cfg.grade);
   if (cfg.type === 'add') {
     return 'Adunări ' + (cfg.carry ? 'cu' : 'fără') + ' trecere peste ordin, ' + LEVELS[cfg.level].label;
@@ -174,6 +176,7 @@ function configLabel(cfg) {
 
 // cod scurt al categoriei, folosit de profesor pentru statistici (ex: add-cu-100, mul-7)
 function configType(cfg) {
+  if (cfg.type === 'holiday') return 'vacanta-' + cfg.key + '-' + (cfg.sheet + 1);
   if (cfg.type === 'comper') return 'comper-' + cfg.grade;
   if (cfg.type === 'mul') return 'mul-' + cfg.table;
   return cfg.type + '-' + (cfg.carry ? 'cu' : 'fara') + '-' + LEVELS[cfg.level].max;
@@ -280,7 +283,7 @@ function renderClassPicker(cls, students) {
     const nm = document.createElement('span'); nm.className = 'sname'; nm.textContent = s.name;
     b.append(av, nm);
     b.addEventListener('click', () => {
-      state.cls = { code: cls.code, sid: s.id, className: cls.name, grade: cls.grade };
+      state.cls = { code: cls.code, sid: s.id, className: cls.name, grade: cls.grade, holidays: cls.holidays };
       save();
       remote = normalizeStudent(s);
       openMenu();
@@ -319,6 +322,7 @@ function openMenu() {
   }
 
   renderComperCard();
+  renderHolidayCard();
 
   const ri = rankInfo(p.points);
   $('#rank-icon').textContent = ri.rank.icon;
@@ -386,10 +390,65 @@ $('#comper-start').addEventListener('click', () => {
   if (g !== null) startSheet({ type: 'comper', grade: g });
 });
 
-function startComper(cfg) {
-  sheet = { cfg, items: makeComperTest(cfg.grade), checked: false, warned: false, picks: [] };
+// ================== Teme de vacanță ==================
+function holidaysOn() {
+  const on = cleanHolidays(state.cls && state.cls.holidays);
+  return HOLIDAY_KEYS.filter((k) => on[k] && HOLIDAYS[k].sheets.length > 0);
+}
+
+function renderHolidayCard() {
+  const keys = holidaysOn();
+  const list = $('#holiday-list');
+  list.innerHTML = '';
+  $('#holiday-card').hidden = keys.length === 0;
+  keys.forEach((k) => {
+    const h = HOLIDAYS[k];
+    const group = document.createElement('div');
+    group.className = 'holiday-group';
+    const title = document.createElement('h3');
+    title.textContent = h.icon + ' ' + h.name;
+    const choices = document.createElement('div');
+    choices.className = 'choices';
+    h.sheets.forEach((sh, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn choice holiday-sheet';
+      b.textContent = sh.title;
+      b.addEventListener('click', () => startSheet({ type: 'holiday', key: k, sheet: i }));
+      choices.appendChild(b);
+    });
+    group.append(title, choices);
+    list.appendChild(group);
+  });
+}
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Întrebările unei fișe de vacanță, în forma folosită de ecranul de test.
+function holidayItems(cfg) {
+  return HOLIDAYS[cfg.key].sheets[cfg.sheet].questions.slice(0, SHEET_SIZE).map((q) => ({
+    text: q.text,
+    options: Array.isArray(q.options) && q.options.length ? shuffle(q.options.map(String)) : null,
+    answer: String(q.answer),
+    explain: q.explain || ''
+  }));
+}
+
+// Ecranul de test (Comper și temele de vacanță): întrebări cu variante sau cu răspuns scris.
+function startQuiz(cfg, items) {
+  sheet = { cfg, items, quiz: true, checked: false, warned: false, picks: [] };
   $('#sheet-title').textContent = configLabel(cfg);
-  $('#sheet-hint').textContent = 'Alege câte un răspuns la fiecare întrebare, apoi apasă „Verifică”.';
+  $('#sheet-hint').textContent = items.every((it) => it.options)
+    ? 'Alege câte un răspuns la fiecare întrebare, apoi apasă „Verifică”.'
+    : 'Alege sau scrie răspunsul la fiecare întrebare, apoi apasă „Verifică”.';
+  $('#again-btn').textContent = cfg.type === 'holiday' ? '🔄 Încă o dată' : '🔄 Fișă nouă';
   $('#sheet-msg').hidden = true;
   $('#result').hidden = true;
   $('#check-wrap').hidden = false;
@@ -400,7 +459,7 @@ function startComper(cfg) {
   box.classList.add('comper');
   let lastTier = 0;
   sheet.items.forEach((it, idx) => {
-    if (it.tier !== lastTier) {
+    if (it.tier && it.tier !== lastTier) {
       lastTier = it.tier;
       const h = document.createElement('h2');
       h.className = 'cq-part';
@@ -418,8 +477,18 @@ function startComper(cfg) {
     head.append(no, document.createTextNode(it.text));
 
     const opts = document.createElement('div');
-    opts.className = 'cq-opts';
-    it.options.forEach((o, oi) => {
+    opts.className = it.options ? 'cq-opts' : 'cq-write';
+    if (!it.options) {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'cq-input';
+      inp.autocomplete = 'off';
+      inp.maxLength = 60;
+      inp.dataset.q = String(idx);
+      inp.setAttribute('aria-label', 'Răspuns la întrebarea ' + (idx + 1));
+      opts.appendChild(inp);
+    }
+    (it.options || []).forEach((o, oi) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cq-opt';
@@ -455,9 +524,18 @@ $('#sheet').addEventListener('click', (e) => {
   b.parentElement.querySelectorAll('.cq-opt').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
 });
 
-function checkComper() {
+// răspunsul dat la o întrebare ('' dacă lipsește)
+function quizGiven(card) {
+  const idx = parseInt(card.dataset.idx, 10);
+  const it = sheet.items[idx];
+  if (!it.options) return card.querySelector('.cq-input').value.trim();
+  const pi = sheet.picks[idx];
+  return pi === undefined ? '' : it.options[pi];
+}
+
+function checkQuiz() {
   const cards = $all('#sheet .cq');
-  const empty = cards.filter((c) => sheet.picks[parseInt(c.dataset.idx, 10)] === undefined);
+  const empty = cards.filter((c) => quizGiven(c) === '');
   if (empty.length && !sheet.warned) {
     sheet.warned = true;
     empty.forEach((c) => c.classList.add('empty'));
@@ -474,9 +552,10 @@ function checkComper() {
   cards.forEach((card) => {
     const idx = parseInt(card.dataset.idx, 10);
     const it = sheet.items[idx];
-    const pi = sheet.picks[idx];
-    const given = pi === undefined ? '' : it.options[pi];
-    const ok = given === it.answer;
+    const given = quizGiven(card);
+    const ok = it.options ? given === it.answer : given !== '' && normAnswer(given) === normAnswer(it.answer);
+    const inp = card.querySelector('.cq-input');
+    if (inp) inp.disabled = true;
     card.classList.remove('empty');
     card.classList.add(ok ? 'ok' : 'bad');
     card.querySelectorAll('.cq-opt').forEach((b) => {
@@ -488,7 +567,7 @@ function checkComper() {
     const fb = card.querySelector('.cq-fb');
     fb.textContent = (ok ? '✓ Corect! ' : (given === '' ? '✗ Fără răspuns. ' : '✗ ') + 'Răspunsul corect: ' + it.answer + '. ') + (it.explain || '');
     fb.hidden = false;
-    if (ok) { correct++; pts += TIER_POINTS[it.tier]; }
+    if (ok) { correct++; pts += it.tier ? TIER_POINTS[it.tier] : HOLIDAY_POINTS; }
     items.push({ q: it.text, given, answer: it.answer, ok });
   });
   return { correct, pts, items };
@@ -498,7 +577,9 @@ function checkComper() {
 let sheet = null; // { cfg, items, checked, warned }
 
 function startSheet(cfg) {
-  if (cfg.type === 'comper') { startComper(cfg); return; }
+  if (cfg.type === 'comper') { startQuiz(cfg, makeComperTest(cfg.grade)); return; }
+  if (cfg.type === 'holiday') { startQuiz(cfg, holidayItems(cfg)); return; }
+  $('#again-btn').textContent = '🔄 Fișă nouă';
   $('#sheet').classList.remove('comper');
   $('#sheet-hint').innerHTML = 'Completează căsuțele goale, apoi apasă <b>Verifică</b>.';
   sheet = { cfg, items: generateSheet(cfg), checked: false, warned: false };
@@ -569,9 +650,10 @@ $('#sheet').addEventListener('input', (e) => {
 
 // Enter = treci la următorul exercițiu
 $('#sheet').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || !e.target.classList.contains('ans')) return;
+  const cls = e.target.classList.contains('ans') ? '.ans' : e.target.classList.contains('cq-input') ? '.cq-input' : null;
+  if (e.key !== 'Enter' || !cls) return;
   e.preventDefault();
-  const inputs = $all('#sheet .ans');
+  const inputs = $all('#sheet ' + cls);
   const i = inputs.indexOf(e.target);
   const next = inputs.slice(i + 1).concat(inputs.slice(0, i)).find((x) => !x.value);
   if (next) next.focus();
@@ -626,7 +708,7 @@ function checkSheet() {
   const p = currentProfile();
   if (!p) { openProfiles(); return; }
   const total = sheet.items.length;
-  const r = sheet.cfg.type === 'comper' ? checkComper() : checkNumbers();
+  const r = sheet.quiz ? checkQuiz() : checkNumbers();
   if (!r) return;
   const { correct, items } = r;
   const pts = r.pts + (correct === total ? PERFECT_BONUS : 0);
@@ -729,7 +811,8 @@ $('#again-btn').addEventListener('click', () => startSheet(sheet.cfg));
 $('#menu-btn').addEventListener('click', openMenu);
 
 $('#back-btn').addEventListener('click', async () => {
-  const started = sheet && !sheet.checked && $all('#sheet .ans').some((i) => i.value);
+  const started = sheet && !sheet.checked &&
+    ($all('#sheet .ans, #sheet .cq-input').some((i) => i.value) || sheet.picks && sheet.picks.some((x) => x !== undefined));
   if (started && !(await ask({ title: 'Ieși din fișă?', text: 'Exercițiile începute nu vor primi puncte.', okLabel: 'Ies', cancelLabel: 'Rămân' }))) return;
   openMenu();
 });
@@ -782,6 +865,7 @@ async function boot() {
     if (s && cls) {
       state.cls.grade = cls.grade;
       state.cls.className = cls.name;
+      state.cls.holidays = cls.holidays;
       save();
       remote = normalizeStudent(s);
       openMenu();

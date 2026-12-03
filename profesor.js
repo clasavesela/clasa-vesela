@@ -2,6 +2,7 @@ import { fb, isConfigured } from './firebase.js';
 import { ADMIN_UID } from './firebase-config.js';
 import { $, el, show, toDate, fmtWhen, pct, authError, typeGroup, ask, tell } from './ui.js';
 import { gradeLabel, isGrade, currentGrade, nextGrade } from './comper.js';
+import { HOLIDAYS, HOLIDAY_KEYS, cleanHolidays } from './vacanta.js';
 
 const VIEWS = ['view-loading', 'view-off', 'view-login', 'view-denied', 'view-dash'];
 const AVATARS = ['🦊', '🐼', '🐯', '🐸', '🐵', '🦁', '🐰', '🐨', '🦄', '🐙', '🐢', '🐧', '🐶', '🐱', '🦖', '🐝'];
@@ -254,6 +255,48 @@ function renderClasses() {
       ? '🏆 Teste Comper pentru: ' + gradeLabel(g) + ' (setată de administrator' +
         (Number.isInteger(c.gradeYear) ? '; din 1 septembrie trece automat la ' + gradeLabel(nextGrade(g)) : '') + ')'
       : '🏆 Testele Comper nu sunt disponibile: administratorul nu ți-a setat încă clasa.';
+    renderHolidays(c);
+  }
+}
+
+// ================== Teme de vacanță ==================
+// Câte o căsuță pentru fiecare temă; se salvează imediat în documentul clasei.
+function renderHolidays(c) {
+  const box = $('#holiday-toggles');
+  const on = cleanHolidays(c.holidays);
+  box.innerHTML = '';
+  HOLIDAY_KEYS.forEach((k) => {
+    const h = HOLIDAYS[k];
+    const n = h.sheets.length;
+    const input = el('input', { type: 'checkbox', checked: on[k], onchange: (e) => setHoliday(c.code, k, e.target) });
+    box.append(el('label', { class: 'holiday-toggle' + (on[k] ? ' on' : '') },
+      input,
+      el('span', { class: 'ht-icon', text: h.icon }),
+      el('span', { class: 'ht-text' },
+        el('b', { text: h.name }),
+        el('small', { class: 'muted', text: (n === 1 ? '1 fișă' : n + ' fișe') + ' · ' + (on[k] ? 'elevii o văd acum' : 'ascunsă') }))));
+  });
+}
+
+async function setHoliday(code, key, input) {
+  const c = classes.find((x) => x.code === code);
+  if (!c) return;
+  const err = $('#holiday-error');
+  err.hidden = true;
+  // o singură temă activă: când bifezi una, celelalte se debifează
+  const next = cleanHolidays(c.holidays);
+  if (input.checked) HOLIDAY_KEYS.forEach((k) => { next[k] = false; });
+  next[key] = input.checked;
+  input.disabled = true;
+  try {
+    await F.fsMod.updateDoc(F.fsMod.doc(F.db, 'classes', code), { holidays: next });
+  } catch (e) {
+    console.error(e);
+    input.checked = !input.checked;
+    err.textContent = authError(e);
+    err.hidden = false;
+  } finally {
+    input.disabled = false;
   }
 }
 
@@ -533,7 +576,7 @@ async function openDetail(sid) {
       wrong.length
         ? el('div', { class: 'wrong-list' }, wrong.map((i) =>
             el('span', { class: 'wrong' },
-              String(r.type || '').startsWith('comper') ? i.q : i.q.replace('?', '…'), ' → ',
+              /^(comper|vacanta)/.test(String(r.type || '')) ? i.q : i.q.replace('?', '…'), ' → ',
               i.given === '' ? el('i', { text: 'necompletat' }) : el('s', { text: i.given }),
               ' ', el('b', { text: String(i.answer) }))))
         : el('div', { class: 'muted small-text', text: 'Fără greșeli 🎉' })

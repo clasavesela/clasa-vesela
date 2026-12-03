@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧑‍🏫</text></svg>">
 </head>
 <body class="staff">
@@ -89,6 +89,13 @@
               <div class="stat"><b id="cs-sheets">0</b><span>fișe rezolvate</span></div>
               <div class="stat"><b id="cs-percent">–</b><span>răspunsuri corecte</span></div>
               <div class="stat"><b id="cs-active">0</b><span>activi în ultimele 7 zile</span></div>
+            </div>
+
+            <div class="card mt holiday-admin">
+              <h2>🎒 Teme de vacanță</h2>
+              <p class="muted">Bifează tema pe care o pot face elevii acestei clase. Poate fi activă o singură temă: când bifezi alta, cea veche se oprește. O poți opri oricând debifând căsuța.</p>
+              <div class="holiday-toggles" id="holiday-toggles"></div>
+              <p class="error" id="holiday-error" hidden></p>
             </div>
 
             <div class="card mt">

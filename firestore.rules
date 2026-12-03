@@ -9,7 +9,8 @@ rules_version = '2';
 //   • administrator (un singur UID): creează / activează / dezactivează profesori,
 //     vede tot.
 //   • profesor (are document activ în /teachers, creat DOAR de administrator):
-//     își creează clase (cel mult câte i-a permis administratorul – maxClasses), adaugă / șterge elevi, vede fișele elevilor lui.
+//     își creează clase (cel mult câte i-a permis administratorul – maxClasses), adaugă / șterge elevi, vede fișele elevilor lui,
+//     pornește / oprește temele de vacanță (iarnă, Paște, vară) pentru clasele lui.
 //   • copil (autentificat anonim): citește clasa al cărei cod îl știe și lista
 //     de nume, și își poate adăuga puncte doar prin trimiterea unei fișe.
 // =====================================================================
@@ -99,6 +100,14 @@ service cloud.firestore {
         && after.points - before.points == r.points;
     }
 
+    function validHolidays(h) {
+      return h is map
+        && h.keys().hasOnly(['winter', 'easter', 'summer'])
+        && h.get('winter', false) is bool
+        && h.get('easter', false) is bool
+        && h.get('summer', false) is bool;
+    }
+
     function validStudent(d) {
       return d.keys().hasOnly(['name', 'avatar', 'points', 'sheets', 'perfect', 'correct', 'answered',
                                'recent', 'lastLabel', 'lastActive', 'createdAt'])
@@ -172,8 +181,12 @@ service cloud.firestore {
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 60
         && withinClassLimit();
-      // doar administratorul modifică o clasă existentă (clasa Comper a profesorului)
-      allow update: if isAdmin();
+      // administratorul modifică clasa Comper; profesorul doar pornește / oprește
+      // temele de vacanță ale propriei clase (holidays: { winter, easter, summer })
+      allow update: if isAdmin()
+        || (isTeacher() && resource.data.teacherUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['holidays'])
+            && validHolidays(request.resource.data.holidays));
       allow delete: if isAdmin() || (isTeacher() && resource.data.teacherUid == request.auth.uid);
 
       // ---------- Elevi ----------

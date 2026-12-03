@@ -76,6 +76,7 @@ export function typeGroup(type) {
   const p = String(type || '').split('-');
   if (p[0] === 'mul') return 'Tabla înmulțirii';
   if (p[0] === 'comper') return 'Comper';
+  if (p[0] === 'vacanta') return 'Teme de vacanță';
   if (p[0] === 'add') return p[1] === 'cu' ? 'Adunări cu trecere' : 'Adunări fără trecere';
   if (p[0] === 'sub') return p[1] === 'cu' ? 'Scăderi cu împrumut' : 'Scăderi fără împrumut';
   return 'Altele';
